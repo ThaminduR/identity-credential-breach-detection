@@ -175,14 +175,12 @@ public class BreachDetectionListener extends AbstractIdentityUserOperationEventL
         if (result.getDecision() == Decision.REFUSE_BREACHED) {
             throw policyRejection(BreachDetectionConstants.ERROR_CODE_BREACHED_PASSWORD,
                     BreachDetectionUtils.getMessage(BreachDetectionConstants.MESSAGE_KEY_BREACHED,
-                            "This password has appeared in a known data breach. Choose a different one - even "
-                                    + "a small change to it is likely to be found too."));
+                            "This password has appeared in a known data breach. Choose a longer, unique password."));
         }
         if (result.getDecision() == Decision.REFUSE_UNVERIFIED) {
             throw policyRejection(BreachDetectionConstants.ERROR_CODE_CANNOT_VERIFY,
                     BreachDetectionUtils.getMessage(BreachDetectionConstants.MESSAGE_KEY_CANNOT_VERIFY,
-                            "This password could not be checked against the breached password sources right "
-                                    + "now. Try again shortly."));
+                            "This password could not be checked right now. Try again in a moment."));
         }
         return true;
     }
