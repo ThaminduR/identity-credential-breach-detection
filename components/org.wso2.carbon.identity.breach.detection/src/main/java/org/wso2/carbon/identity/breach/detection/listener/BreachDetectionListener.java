@@ -26,8 +26,6 @@ import org.wso2.carbon.identity.breach.detection.engine.BreachEvaluationEngine;
 import org.wso2.carbon.identity.breach.detection.engine.Decision;
 import org.wso2.carbon.identity.breach.detection.engine.EvaluationResult;
 import org.wso2.carbon.identity.breach.detection.internal.BreachDetectionDataHolder;
-import org.wso2.carbon.identity.breach.detection.policy.BreachPolicy;
-import org.wso2.carbon.identity.breach.detection.policy.BreachPolicyResolver;
 import org.wso2.carbon.identity.breach.detection.util.BreachDetectionUtils;
 import org.wso2.carbon.identity.breach.source.BreachContext;
 import org.wso2.carbon.identity.breach.source.Credential;
@@ -118,8 +116,7 @@ public class BreachDetectionListener extends AbstractIdentityUserOperationEventL
             return true;
         }
         BreachEvaluationEngine engine = BreachDetectionDataHolder.getInstance().getEvaluationEngine();
-        BreachPolicyResolver resolver = BreachDetectionDataHolder.getInstance().getPolicyResolver();
-        if (engine == null || resolver == null) {
+        if (engine == null) {
             LOG.debug("Breach detection is not fully started yet. The credential write proceeds unchanged.");
             return true;
         }
@@ -137,10 +134,6 @@ public class BreachDetectionListener extends AbstractIdentityUserOperationEventL
         }
 
         String tenantDomain = resolveTenantDomain(userStoreManager);
-        BreachPolicy policy = resolver.resolve(tenantDomain);
-        if (!policy.isEnabled()) {
-            return true;
-        }
 
         // A copy, so clearing it after evaluation cannot corrupt the write that follows.
         Credential candidate = new Credential(Arrays.copyOf(chars, chars.length));
@@ -157,7 +150,7 @@ public class BreachDetectionListener extends AbstractIdentityUserOperationEventL
 
         EvaluationResult result;
         try {
-            result = engine.evaluate(context, policy);
+            result = engine.evaluate(context);
         } catch (Throwable t) {
             // A defect in our own engine is a server fault, and must not masquerade as a policy decision.
             LOG.error("Breached password detection failed unexpectedly. The credential write is refused.", t);

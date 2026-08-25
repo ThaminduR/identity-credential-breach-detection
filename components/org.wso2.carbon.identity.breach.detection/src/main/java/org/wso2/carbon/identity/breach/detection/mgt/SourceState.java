@@ -21,8 +21,8 @@ package org.wso2.carbon.identity.breach.detection.mgt;
 /**
  * The state of one source as an administrator sees it.
  * <p>
- * {@link #NOT_INSTALLED} is distinct from {@link #UNAVAILABLE} because the fix is a deployment action - a
- * missing connector JAR - rather than a configuration one.
+ * A source that is not installed has no state here at all: only an installed source can be enabled, because
+ * enabling one happens through configuration the source itself publishes.
  */
 public enum SourceState {
 
@@ -35,8 +35,6 @@ public enum SourceState {
     /** Bound and set up, but currently unable to answer. */
     UNAVAILABLE,
 
-    /** Named in this organization's policy with no bound service behind it. */
-    NOT_INSTALLED,
 
     /** Bound and installed, but not named in this organization's policy. */
     OFF

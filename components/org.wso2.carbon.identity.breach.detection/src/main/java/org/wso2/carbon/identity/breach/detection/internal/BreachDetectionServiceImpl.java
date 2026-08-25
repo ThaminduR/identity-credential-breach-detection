@@ -25,23 +25,20 @@ import org.wso2.carbon.identity.breach.detection.mgt.BreachDetectionStatus;
 import org.wso2.carbon.identity.breach.detection.mgt.EnforcementStatus;
 import org.wso2.carbon.identity.breach.detection.mgt.SourceState;
 import org.wso2.carbon.identity.breach.detection.mgt.SourceView;
-import org.wso2.carbon.identity.breach.detection.policy.BreachPolicy;
 import org.wso2.carbon.identity.breach.detection.source.LocalBlocklistSource;
 import org.wso2.carbon.identity.breach.source.BreachSource;
 import org.wso2.carbon.identity.breach.source.SourceStatus;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 
 /**
  * Assembles what an administrator sees.
  * <p>
- * Installed and enabled are reported as separate sets, because their difference is the actionable state: a
- * source enabled in policy with nothing bound behind it needs a deployment action, not a configuration change.
- * Nothing here accepts a candidate password.
+ * Every source owns its own enablement and its own configuration surface, so this reports what the bound
+ * sources say about themselves rather than reading a central policy. A source that is not installed cannot
+ * appear at all, which is why there is no longer any notion of a source being named but missing.
  */
 public class BreachDetectionServiceImpl implements BreachDetectionService {
 
@@ -51,21 +48,14 @@ public class BreachDetectionServiceImpl implements BreachDetectionService {
         BreachDetectionDataHolder holder = BreachDetectionDataHolder.getInstance();
         SourceRegistry registry = holder.getSourceRegistry();
         BreachDetectionConfig config = BreachDetectionConfig.getInstance();
-        BreachPolicy policy = holder.getPolicyResolver() == null
-                ? BreachPolicy.disabled() : holder.getPolicyResolver().resolve(tenantDomain);
 
-        Set<String> ids = new LinkedHashSet<>();
-        for (BreachSource source : registry.installed()) {
-            ids.add(source.getId());
-        }
-        ids.addAll(policy.getSourceIds());
-
-        List<SourceView> views = new ArrayList<>(ids.size());
+        List<SourceView> views = new ArrayList<>();
         int enabledCount = 0;
         int readyCount = 0;
-        for (String id : ids) {
-            boolean enabled = policy.getSourceIds().stream().anyMatch(id::equalsIgnoreCase);
-            SourceView view = toView(id, enabled, tenantDomain, policy);
+
+        for (BreachSource source : registry.installed()) {
+            boolean enabled = safeIsEnabled(source, tenantDomain);
+            SourceView view = toView(source, enabled, tenantDomain);
             views.add(view);
             if (enabled) {
                 enabledCount++;
@@ -75,9 +65,9 @@ public class BreachDetectionServiceImpl implements BreachDetectionService {
             }
         }
 
-        EnforcementStatus status = resolveStatus(config, policy, enabledCount, readyCount);
-        return new BreachDetectionStatus(tenantDomain, config.isEnabledAtDeployment(), policy.isEnabled(),
-                status, views, SourceConfigurator.orphanedNamespaces(registry));
+        return new BreachDetectionStatus(tenantDomain, config.isEnabledAtDeployment(), enabledCount > 0,
+                resolveStatus(config, enabledCount, readyCount), views,
+                SourceConfigurator.orphanedNamespaces(registry));
     }
 
     @Override
@@ -88,47 +78,31 @@ public class BreachDetectionServiceImpl implements BreachDetectionService {
         SourceConfigurator.configureAll(registry);
         LocalBlocklistSource localList = BreachDetectionDataHolder.getInstance().getLocalBlocklistSource();
         String listOutcome = localList == null ? "No local blocklist source is present." : localList.reload();
+
         return "Reconfigured " + registry.installed().size() + " bound sources. " + listOutcome;
     }
 
-    private EnforcementStatus resolveStatus(BreachDetectionConfig config, BreachPolicy policy, int enabledCount,
-                                            int readyCount) {
+    private EnforcementStatus resolveStatus(BreachDetectionConfig config, int enabledCount, int readyCount) {
 
         if (!config.isEnabledAtDeployment()) {
             return EnforcementStatus.DISABLED;
         }
-        if (!policy.isEnabled()) {
+        if (enabledCount == 0) {
             return EnforcementStatus.OFF;
         }
-        if (enabledCount == 0 || readyCount == 0) {
-            // Enabled with nothing that can answer is not enforcing, and is never reported as if it were.
+        if (readyCount == 0) {
+            // Every source this organization switched on is currently unable to answer.
             return EnforcementStatus.NOT_ENFORCING;
         }
+
         return readyCount == enabledCount ? EnforcementStatus.ENFORCING : EnforcementStatus.DEGRADED;
     }
 
-    private SourceView toView(String id, boolean enabled, String tenantDomain, BreachPolicy policy) {
+    private SourceView toView(BreachSource source, boolean enabled, String tenantDomain) {
 
-        BreachDetectionDataHolder holder = BreachDetectionDataHolder.getInstance();
-        Optional<BreachSource> bound = holder.getSourceRegistry().get(id);
-        SourceView.Builder builder = SourceView.builder(id)
+        SourceView.Builder builder = SourceView.builder(source.getId())
+                .installed(true)
                 .enabled(enabled)
-                .failurePolicy(policy.getFailurePolicy(id).toConfigValue())
-                .stats(holder.getMetrics().snapshot(tenantDomain, id));
-
-        if (!bound.isPresent()) {
-            // Distinct from unreachable, because the fix is adding a connector rather than changing a setting.
-            return builder.installed(false)
-                    .state(SourceState.NOT_INSTALLED)
-                    .displayName(id)
-                    .description("Switched on in this organization's policy, but no connector with this id is "
-                            + "present on this server.")
-                    .fact("NEEDED", "connector in repository/components/dropins")
-                    .build();
-        }
-
-        BreachSource source = bound.get();
-        builder.installed(true)
                 .displayName(source.getDescriptor().getDisplayName())
                 .description(source.getDescriptor().getDescription())
                 .vendor(source.getDescriptor().getVendor().orElse(null))
@@ -136,7 +110,15 @@ public class BreachDetectionServiceImpl implements BreachDetectionService {
                 .privacyNotice(source.getDescriptor().getPrivacyNotice().orElse(null))
                 .priority(source.getPriority())
                 .capabilities(source.getCapabilities())
-                .properties(source.getProperties());
+                .properties(source.getProperties())
+                .stats(BreachDetectionDataHolder.getInstance().getMetrics()
+                        .snapshot(tenantDomain, source.getId()));
+
+        try {
+            builder.failurePolicy(source.getFailureAction(tenantDomain).name().toLowerCase());
+        } catch (Throwable t) {
+            builder.failurePolicy("allow");
+        }
 
         SourceStatus status;
         try {
@@ -158,6 +140,15 @@ public class BreachDetectionServiceImpl implements BreachDetectionService {
                 return builder.state(SourceState.NOT_CONFIGURED).build();
             default:
                 return builder.state(SourceState.UNAVAILABLE).build();
+        }
+    }
+
+    private boolean safeIsEnabled(BreachSource source, String tenantDomain) {
+
+        try {
+            return source.isEnabled(tenantDomain);
+        } catch (Throwable t) {
+            return false;
         }
     }
 }

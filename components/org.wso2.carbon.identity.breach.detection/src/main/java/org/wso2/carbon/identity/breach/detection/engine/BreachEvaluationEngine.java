@@ -22,13 +22,12 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.wso2.carbon.identity.breach.detection.mgt.EnforcementStatus;
 import org.wso2.carbon.identity.breach.detection.metrics.BreachMetrics;
-import org.wso2.carbon.identity.breach.detection.policy.BreachPolicy;
-import org.wso2.carbon.identity.breach.detection.policy.FailurePolicy;
 import org.wso2.carbon.identity.breach.source.BreachContext;
 import org.wso2.carbon.identity.breach.source.BreachSource;
 import org.wso2.carbon.identity.breach.source.BreachSourceException;
 import org.wso2.carbon.identity.breach.source.BreachVerdict;
 import org.wso2.carbon.identity.breach.source.Capability;
+import org.wso2.carbon.identity.breach.source.FailureAction;
 import org.wso2.carbon.identity.breach.source.Outcome;
 import org.wso2.carbon.identity.breach.source.UnavailableCause;
 
@@ -86,17 +85,13 @@ public class BreachEvaluationEngine {
      * @param policy  the organization's effective policy.
      * @return the decision, the reported status, and every contributing verdict.
      */
-    public EvaluationResult evaluate(BreachContext context, BreachPolicy policy) {
+    public EvaluationResult evaluate(BreachContext context) {
 
-        if (policy == null || !policy.isEnabled()) {
-            return EvaluationResult.accept(EnforcementStatus.OFF);
-        }
-        List<PlannedSource> plan = plan(policy);
+        List<PlannedSource> plan = plan(context.getTenantDomain());
         if (plan.isEmpty()) {
-            // Enabled but naming nothing is not enforcing, and must never be reported as if it were.
-            LOG.warn("Breached password detection is enabled for tenant '" + context.getTenantDomain()
-                    + "' but names no source. No password is being checked.");
-            return EvaluationResult.accept(EnforcementStatus.NOT_ENFORCING);
+            // No source wants to be consulted here, so nothing is being checked. That is a legitimate
+            // state - it is what an organization that has not switched anything on looks like.
+            return EvaluationResult.accept(EnforcementStatus.OFF);
         }
 
         List<BreachVerdict> verdicts = new ArrayList<>(plan.size());
@@ -114,7 +109,7 @@ public class BreachEvaluationEngine {
         }
 
         clearWhenSafe(context, outstanding);
-        return resolve(context, policy, verdicts, breachedBy);
+        return resolve(context, plan, verdicts, breachedBy);
     }
 
     /**
@@ -125,22 +120,32 @@ public class BreachEvaluationEngine {
         executor.shutdownNow();
     }
 
-    private List<PlannedSource> plan(BreachPolicy policy) {
+    /**
+     * The sources this organization wants consulted, cheapest first.
+     * <p>
+     * A source that is not installed cannot appear here, because the only thing that can enable one is the
+     * source itself. That removes an entire failure mode: there is no way to name a source the deployment
+     * does not have.
+     */
+    private List<PlannedSource> plan(String tenantDomain) {
 
-        List<PlannedSource> installed = new ArrayList<>();
-        List<PlannedSource> missing = new ArrayList<>();
-        for (String sourceId : policy.getSourceIds()) {
-            Optional<BreachSource> bound = registry.get(sourceId);
-            if (bound.isPresent()) {
-                installed.add(new PlannedSource(bound.get().getId(), bound.get()));
-            } else {
-                missing.add(new PlannedSource(sourceId, null));
+        List<PlannedSource> planned = new ArrayList<>();
+        for (BreachSource source : registry.installed()) {
+            boolean wanted;
+            try {
+                wanted = source.isEnabled(tenantDomain);
+            } catch (Throwable t) {
+                LOG.error("Breach source '" + source.getId() + "' failed to report whether it is enabled. "
+                        + "It will not be consulted.", t);
+                continue;
+            }
+            if (wanted) {
+                planned.add(new PlannedSource(source.getId(), source));
             }
         }
-        installed.sort(Comparator.comparingInt((PlannedSource p) -> p.source.getPriority())
+        planned.sort(Comparator.comparingInt((PlannedSource p) -> p.source.getPriority())
                 .thenComparing(p -> p.sourceId));
-        installed.addAll(missing);
-        return installed;
+        return planned;
     }
 
     private BreachVerdict verdictFor(PlannedSource planned, BreachContext context,
@@ -249,8 +254,8 @@ public class BreachEvaluationEngine {
         context.getCredential().clear();
     }
 
-    private EvaluationResult resolve(BreachContext context, BreachPolicy policy, List<BreachVerdict> verdicts,
-                                     String breachedBy) {
+    private EvaluationResult resolve(BreachContext context, List<PlannedSource> plan,
+                                     List<BreachVerdict> verdicts, String breachedBy) {
 
         if (breachedBy != null) {
             return EvaluationResult.of(Decision.REFUSE_BREACHED, EnforcementStatus.ENFORCING, verdicts,
@@ -262,9 +267,9 @@ public class BreachEvaluationEngine {
         for (BreachVerdict verdict : verdicts) {
             if (verdict.getOutcome() == Outcome.NOT_FOUND) {
                 answered++;
-            } else if (verdict.getOutcome() == Outcome.UNAVAILABLE
-                    && policy.getFailurePolicy(verdict.getSourceId()) == FailurePolicy.DENY
-                    && denyingSource == null) {
+            } else if (verdict.getOutcome() == Outcome.UNAVAILABLE && denyingSource == null
+                    && failureActionOf(plan, verdict.getSourceId(), context.getTenantDomain())
+                        == FailureAction.DENY) {
                 denyingSource = verdict.getSourceId();
             }
         }
@@ -294,8 +299,24 @@ public class BreachEvaluationEngine {
         return EvaluationResult.of(Decision.ACCEPT, status, verdicts, null);
     }
 
+    private FailureAction failureActionOf(List<PlannedSource> plan, String sourceId, String tenantDomain) {
+
+        for (PlannedSource planned : plan) {
+            if (planned.sourceId.equals(sourceId) && planned.source != null) {
+                try {
+                    return planned.source.getFailureAction(tenantDomain);
+                } catch (Throwable t) {
+                    LOG.error("Breach source '" + sourceId + "' failed to report its failure action. "
+                            + "Treating it as allow.", t);
+                    return FailureAction.ALLOW;
+                }
+            }
+        }
+        return FailureAction.ALLOW;
+    }
+
     /**
-     * One entry in the ordered evaluation plan. A null source means policy names an id nothing has registered.
+     * One entry in the ordered evaluation plan.
      */
     private static final class PlannedSource {
 

@@ -24,6 +24,7 @@ import org.wso2.carbon.identity.breach.source.BreachSourceException;
 import org.wso2.carbon.identity.breach.source.BreachVerdict;
 import org.wso2.carbon.identity.breach.source.Capability;
 import org.wso2.carbon.identity.breach.source.Descriptor;
+import org.wso2.carbon.identity.breach.source.FailureAction;
 
 import java.util.EnumSet;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,6 +42,9 @@ class StubBreachSource implements BreachSource {
     private final AtomicInteger calls = new AtomicInteger();
 
     private boolean configured = true;
+    private boolean enabled = true;
+    private FailureAction failureAction = FailureAction.ALLOW;
+    private RuntimeException enabledFailure;
     private RuntimeException failure;
     private long delayMillis;
 
@@ -68,6 +72,24 @@ class StubBreachSource implements BreachSource {
     StubBreachSource notConfigured() {
 
         this.configured = false;
+        return this;
+    }
+
+    StubBreachSource disabled() {
+
+        this.enabled = false;
+        return this;
+    }
+
+    StubBreachSource onFailure(FailureAction action) {
+
+        this.failureAction = action;
+        return this;
+    }
+
+    StubBreachSource brokenIsEnabled(RuntimeException failure) {
+
+        this.enabledFailure = failure;
         return this;
     }
 
@@ -116,6 +138,21 @@ class StubBreachSource implements BreachSource {
     public boolean isConfigured(String tenantDomain) {
 
         return configured;
+    }
+
+    @Override
+    public boolean isEnabled(String tenantDomain) {
+
+        if (enabledFailure != null) {
+            throw enabledFailure;
+        }
+        return enabled;
+    }
+
+    @Override
+    public FailureAction getFailureAction(String tenantDomain) {
+
+        return failureAction;
     }
 
     @Override

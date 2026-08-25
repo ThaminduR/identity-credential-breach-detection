@@ -21,9 +21,7 @@ package org.wso2.carbon.identity.breach.detection.internal;
 import org.wso2.carbon.identity.breach.detection.engine.BreachEvaluationEngine;
 import org.wso2.carbon.identity.breach.detection.engine.SourceRegistry;
 import org.wso2.carbon.identity.breach.detection.metrics.BreachMetrics;
-import org.wso2.carbon.identity.breach.detection.policy.BreachPolicyResolver;
 import org.wso2.carbon.identity.breach.detection.source.LocalBlocklistSource;
-import org.wso2.carbon.identity.governance.IdentityGovernanceService;
 import org.wso2.carbon.user.core.service.RealmService;
 
 /**
@@ -36,10 +34,8 @@ public class BreachDetectionDataHolder {
     private final SourceRegistry sourceRegistry = new SourceRegistry();
     private final BreachMetrics metrics = new BreachMetrics();
 
-    private IdentityGovernanceService identityGovernanceService;
     private RealmService realmService;
     private BreachEvaluationEngine evaluationEngine;
-    private BreachPolicyResolver policyResolver;
     private LocalBlocklistSource localBlocklistSource;
 
     private BreachDetectionDataHolder() {
@@ -61,15 +57,7 @@ public class BreachDetectionDataHolder {
         return metrics;
     }
 
-    public IdentityGovernanceService getIdentityGovernanceService() {
 
-        return identityGovernanceService;
-    }
-
-    public void setIdentityGovernanceService(IdentityGovernanceService identityGovernanceService) {
-
-        this.identityGovernanceService = identityGovernanceService;
-    }
 
     public RealmService getRealmService() {
 
@@ -91,15 +79,7 @@ public class BreachDetectionDataHolder {
         this.evaluationEngine = evaluationEngine;
     }
 
-    public BreachPolicyResolver getPolicyResolver() {
 
-        return policyResolver;
-    }
-
-    public void setPolicyResolver(BreachPolicyResolver policyResolver) {
-
-        this.policyResolver = policyResolver;
-    }
 
     public LocalBlocklistSource getLocalBlocklistSource() {
 

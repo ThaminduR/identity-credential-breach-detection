@@ -26,6 +26,7 @@ import org.wso2.carbon.identity.breach.source.BreachSource;
 import org.wso2.carbon.identity.breach.source.BreachVerdict;
 import org.wso2.carbon.identity.breach.source.Capability;
 import org.wso2.carbon.identity.breach.source.Descriptor;
+import org.wso2.carbon.identity.breach.source.FailureAction;
 import org.wso2.carbon.identity.breach.source.PropertyDescriptor;
 import org.wso2.carbon.identity.breach.source.PropertyType;
 import org.wso2.carbon.identity.breach.source.SourceConfiguration;
@@ -200,6 +201,27 @@ public class LocalBlocklistSource implements BreachSource {
     public boolean isConfigured(String tenantDomain) {
 
         return path != null && snapshot.get() != null;
+    }
+
+    /**
+     * The list applies wherever it is present. An operator supplies the file, and supplying it is the act of
+     * switching this on; there is nothing further for an administrator to decide, so this source publishes no
+     * configuration surface of its own.
+     */
+    @Override
+    public boolean isEnabled(String tenantDomain) {
+
+        return isConfigured(tenantDomain);
+    }
+
+    /**
+     * A list that fails to load is a broken file, which an operator can fix in minutes and which says nothing
+     * about the password. Refusing is the safe answer and costs little.
+     */
+    @Override
+    public FailureAction getFailureAction(String tenantDomain) {
+
+        return FailureAction.DENY;
     }
 
     @Override

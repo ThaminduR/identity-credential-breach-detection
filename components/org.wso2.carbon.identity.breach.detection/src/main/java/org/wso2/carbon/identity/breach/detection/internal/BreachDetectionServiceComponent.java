@@ -30,17 +30,13 @@ import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.component.annotations.ReferenceCardinality;
 import org.osgi.service.component.annotations.ReferencePolicy;
 import org.wso2.carbon.identity.breach.detection.config.BreachDetectionConfig;
-import org.wso2.carbon.identity.breach.detection.connector.BreachDetectionConnectorConfig;
 import org.wso2.carbon.identity.breach.detection.engine.BreachEvaluationEngine;
 import org.wso2.carbon.identity.breach.detection.engine.SourceRegistry;
 import org.wso2.carbon.identity.breach.detection.listener.BreachDetectionListener;
 import org.wso2.carbon.identity.breach.detection.mgt.BreachDetectionService;
-import org.wso2.carbon.identity.breach.detection.policy.BreachPolicyResolver;
 import org.wso2.carbon.identity.breach.detection.source.LocalBlocklistSource;
 import org.wso2.carbon.identity.breach.source.BreachSource;
 import org.wso2.carbon.identity.core.util.IdentityCoreInitializedEvent;
-import org.wso2.carbon.identity.governance.IdentityGovernanceService;
-import org.wso2.carbon.identity.governance.common.IdentityConnectorConfig;
 import org.wso2.carbon.user.core.listener.UserOperationEventListener;
 import org.wso2.carbon.user.core.service.RealmService;
 
@@ -75,7 +71,6 @@ public class BreachDetectionServiceComponent {
 
         holder.setEvaluationEngine(new BreachEvaluationEngine(registry, holder.getMetrics(),
                 config.getWorkerThreads(), config.getEvaluationTimeoutMs()));
-        holder.setPolicyResolver(new BreachPolicyResolver(registry));
 
         LocalBlocklistSource localBlocklistSource = new LocalBlocklistSource();
         holder.setLocalBlocklistSource(localBlocklistSource);
@@ -83,8 +78,6 @@ public class BreachDetectionServiceComponent {
 
         // The in-tree offline list registers exactly like a connector. The engine has no special path for it.
         registrations.add(bundleContext.registerService(BreachSource.class, localBlocklistSource, null));
-        registrations.add(bundleContext.registerService(IdentityConnectorConfig.class,
-                new BreachDetectionConnectorConfig(registry), null));
         registrations.add(bundleContext.registerService(UserOperationEventListener.class,
                 new BreachDetectionListener(), null));
         registrations.add(bundleContext.registerService(BreachDetectionService.class,
@@ -145,22 +138,6 @@ public class BreachDetectionServiceComponent {
         BreachDetectionDataHolder.getInstance().getSourceRegistry().unbind(source);
     }
 
-    @Reference(
-            name = "identity.governance.service",
-            service = IdentityGovernanceService.class,
-            cardinality = ReferenceCardinality.MANDATORY,
-            policy = ReferencePolicy.DYNAMIC,
-            unbind = "unsetIdentityGovernanceService"
-    )
-    protected void setIdentityGovernanceService(IdentityGovernanceService service) {
-
-        BreachDetectionDataHolder.getInstance().setIdentityGovernanceService(service);
-    }
-
-    protected void unsetIdentityGovernanceService(IdentityGovernanceService service) {
-
-        BreachDetectionDataHolder.getInstance().setIdentityGovernanceService(null);
-    }
 
     @Reference(
             name = "user.realm.service",

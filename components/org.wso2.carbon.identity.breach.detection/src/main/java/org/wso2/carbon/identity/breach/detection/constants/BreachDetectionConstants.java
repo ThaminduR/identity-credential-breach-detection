@@ -52,27 +52,10 @@ public class BreachDetectionConstants {
     /** The one source that ships in the core. */
     public static final String LOCAL_LIST_SOURCE_ID = "localList";
 
-    /** Governance connector - per-organization policy. */
-    public static final String CONNECTOR_NAME = "breachDetection";
-    public static final String CONNECTOR_FRIENDLY_NAME = "Breached Password Detection";
-    public static final String CONNECTOR_CATEGORY = "Password Policies";
-    public static final String CONNECTOR_SUB_CATEGORY = "DEFAULT";
-    public static final int CONNECTOR_ORDER = 0;
-
-    public static final String PROPERTY_ENABLE = "breachDetection.enable";
-    public static final String PROPERTY_SOURCES = "breachDetection.sources";
-    public static final String PROPERTY_ON_ERROR_PREFIX = "breachDetection.";
-    public static final String PROPERTY_ON_ERROR_SUFFIX = ".onError";
-
-    public static final String ON_ERROR_ALLOW = "allow";
-    public static final String ON_ERROR_DENY = "deny";
-
     /**
-     * Deployment default is disabled. Upgrading with no configuration change must produce password-setting
-     * behaviour identical to before the upgrade.
+     * Each source publishes its own configuration surface, so the core defines no governance connector and
+     * owns no per-organization policy of its own.
      */
-    public static final String DEFAULT_ENABLE = "false";
-    public static final String DEFAULT_SOURCES = "";
 
     /** Operator settings, read from identity.xml. */
     public static final String CONFIG_SOURCE_TIMEOUT_MS = "evaluation_timeout_ms";

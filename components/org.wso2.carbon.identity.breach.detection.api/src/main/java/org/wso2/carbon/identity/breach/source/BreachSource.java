@@ -106,6 +106,35 @@ public interface BreachSource {
     }
 
     /**
+     * Whether this organization wants this source consulted.
+     * <p>
+     * The source owns this decision, and owns whatever configuration surface it needs to let an
+     * administrator make it. A source backed by a file answers from whether the file loaded; a source
+     * backed by a hosted service answers from its own governance configuration, which is also what gives it
+     * a Console presence when its bundle is installed and takes that presence away when it is removed.
+     * <p>
+     * The default is {@code false}, so a source is consulted only when it says so.
+     *
+     * @param tenantDomain the organization asking.
+     * @return {@code true} if the source should be consulted for this organization.
+     */
+    default boolean isEnabled(String tenantDomain) {
+
+        return false;
+    }
+
+    /**
+     * What to do with a password this source could not check, for this organization.
+     *
+     * @param tenantDomain the organization asking.
+     * @return the action to take when this source returns {@link Outcome#UNAVAILABLE}.
+     */
+    default FailureAction getFailureAction(String tenantDomain) {
+
+        return FailureAction.ALLOW;
+    }
+
+    /**
      * What this source reports about itself, for the administrator surface.
      *
      * @param tenantDomain the tenant asking.
